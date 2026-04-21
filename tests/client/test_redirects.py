@@ -445,3 +445,135 @@ async def test_async_invalid_redirect():
             await client.get(
                 "http://example.org/invalid_redirect", follow_redirects=True
             )
+
+
+def test_redirect_summary_no_redirects():
+    """
+    测试没有重定向时的 redirect_summary。
+    """
+    client = httpx.Client(transport=httpx.MockTransport(redirects))
+    response = client.get("https://example.org/", follow_redirects=True)
+    
+    summary = response.redirect_summary
+    assert summary.has_redirects is False
+    assert summary.redirect_count == 0
+    assert len(summary.hops) == 0
+    assert summary.final_url == "https://example.org/"
+    assert summary.final_status_code == httpx.codes.OK
+    
+    summary_dict = summary.to_dict()
+    assert summary_dict["has_redirects"] is False
+    assert summary_dict["redirect_count"] == 0
+    assert summary_dict["hops"] == []
+    assert summary_dict["final_url"] == "https://example.org/"
+    assert summary_dict["final_status_code"] == httpx.codes.OK
+
+
+def test_redirect_summary_single_redirect():
+    """
+    测试单次重定向时的 redirect_summary。
+    """
+    client = httpx.Client(transport=httpx.MockTransport(redirects))
+    response = client.get("https://example.org/redirect_301", follow_redirects=True)
+    
+    summary = response.redirect_summary
+    assert summary.has_redirects is True
+    assert summary.redirect_count == 1
+    assert len(summary.hops) == 1
+    
+    hop = summary.hops[0]
+    assert hop.method == "GET"
+    assert hop.url == "https://example.org/redirect_301"
+    assert hop.status_code == httpx.codes.MOVED_PERMANENTLY
+    
+    assert summary.final_url == "https://example.org/"
+    assert summary.final_status_code == httpx.codes.OK
+    
+    summary_dict = summary.to_dict()
+    assert summary_dict["has_redirects"] is True
+    assert summary_dict["redirect_count"] == 1
+    assert len(summary_dict["hops"]) == 1
+    assert summary_dict["hops"][0]["method"] == "GET"
+    assert summary_dict["hops"][0]["url"] == "https://example.org/redirect_301"
+    assert summary_dict["hops"][0]["status_code"] == httpx.codes.MOVED_PERMANENTLY
+    assert summary_dict["final_url"] == "https://example.org/"
+    assert summary_dict["final_status_code"] == httpx.codes.OK
+    
+    hop_dict = hop.to_dict()
+    assert hop_dict["method"] == "GET"
+    assert hop_dict["url"] == "https://example.org/redirect_301"
+    assert hop_dict["status_code"] == httpx.codes.MOVED_PERMANENTLY
+
+
+def test_redirect_summary_multiple_redirects():
+    """
+    测试多次重定向时的 redirect_summary。
+    """
+    client = httpx.Client(transport=httpx.MockTransport(redirects))
+    response = client.get(
+        "https://example.org/multiple_redirects?count=3", follow_redirects=True
+    )
+    
+    summary = response.redirect_summary
+    assert summary.has_redirects is True
+    assert summary.redirect_count == 3
+    assert len(summary.hops) == 3
+    
+    assert summary.hops[0].url == "https://example.org/multiple_redirects?count=3"
+    assert summary.hops[1].url == "https://example.org/multiple_redirects?count=2"
+    assert summary.hops[2].url == "https://example.org/multiple_redirects?count=1"
+    
+    for hop in summary.hops:
+        assert hop.method == "GET"
+        assert hop.status_code == httpx.codes.SEE_OTHER
+    
+    assert summary.final_url == "https://example.org/multiple_redirects"
+    assert summary.final_status_code == httpx.codes.OK
+    
+    summary_dict = summary.to_dict()
+    assert summary_dict["redirect_count"] == 3
+    assert len(summary_dict["hops"]) == 3
+
+
+def test_redirect_summary_post_redirect():
+    """
+    测试 POST 请求重定向时的 redirect_summary（方法可能改变）。
+    """
+    client = httpx.Client(transport=httpx.MockTransport(redirects))
+    response = client.post("https://example.org/redirect_301", follow_redirects=True)
+    
+    summary = response.redirect_summary
+    assert summary.has_redirects is True
+    assert summary.redirect_count == 1
+    
+    hop = summary.hops[0]
+    assert hop.method == "POST"
+    assert hop.url == "https://example.org/redirect_301"
+    assert hop.status_code == httpx.codes.MOVED_PERMANENTLY
+    
+    assert summary.final_url == "https://example.org/"
+    assert summary.final_status_code == httpx.codes.OK
+
+
+@pytest.mark.anyio
+async def test_async_redirect_summary():
+    """
+    测试异步客户端的 redirect_summary。
+    """
+    async with httpx.AsyncClient(transport=httpx.MockTransport(redirects)) as client:
+        response = await client.get(
+            "https://example.org/redirect_301", follow_redirects=True
+        )
+        
+        summary = response.redirect_summary
+        assert summary.has_redirects is True
+        assert summary.redirect_count == 1
+        assert len(summary.hops) == 1
+        
+        hop = summary.hops[0]
+        assert hop.method == "GET"
+        assert hop.url == "https://example.org/redirect_301"
+        assert hop.status_code == httpx.codes.MOVED_PERMANENTLY
+        
+        assert summary.final_url == "https://example.org/"
+        assert summary.final_status_code == httpx.codes.OK

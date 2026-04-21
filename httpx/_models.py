@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import codecs
+import dataclasses
 import datetime
 import email.message
 import json as jsonlib
@@ -48,9 +49,65 @@ from ._types import (
 from ._urls import URL
 from ._utils import to_bytes_or_str, to_str
 
-__all__ = ["Cookies", "Headers", "Request", "Response"]
+__all__ = ["Cookies", "Headers", "Request", "Response", "RedirectHop", "RedirectSummary"]
 
 SENSITIVE_HEADERS = {"authorization", "proxy-authorization"}
+
+
+@dataclasses.dataclass
+class RedirectHop:
+    """
+    表示重定向链路中的单一一跳。
+    """
+    method: str
+    url: URL
+    status_code: int
+
+    def to_dict(self) -> dict[str, typing.Any]:
+        """
+        转换为机器可读的字典格式。
+        """
+        return {
+            "method": self.method,
+            "url": str(self.url),
+            "status_code": self.status_code,
+        }
+
+
+@dataclasses.dataclass
+class RedirectSummary:
+    """
+    表示完整的重定向链路摘要。
+    """
+    hops: list[RedirectHop]
+    final_url: URL
+    final_status_code: int
+
+    @property
+    def redirect_count(self) -> int:
+        """
+        重定向次数。
+        """
+        return len(self.hops)
+
+    @property
+    def has_redirects(self) -> bool:
+        """
+        是否发生了重定向。
+        """
+        return self.redirect_count > 0
+
+    def to_dict(self) -> dict[str, typing.Any]:
+        """
+        转换为机器可读的字典格式。
+        """
+        return {
+            "hops": [hop.to_dict() for hop in self.hops],
+            "final_url": str(self.final_url),
+            "final_status_code": self.final_status_code,
+            "redirect_count": self.redirect_count,
+            "has_redirects": self.has_redirects,
+        }
 
 
 def _is_known_encoding(encoding: str) -> bool:
@@ -855,6 +912,39 @@ class Response:
     @property
     def num_bytes_downloaded(self) -> int:
         return self._num_bytes_downloaded
+
+    @property
+    def redirect_summary(self) -> RedirectSummary:
+        """
+        返回重定向链路的摘要信息。
+        
+        包含每一跳的请求方法、URL和状态码，以及最终落点信息。
+        
+        示例:
+            >>> response = client.get('https://example.com/redirect', follow_redirects=True)
+            >>> summary = response.redirect_summary
+            >>> summary.redirect_count  # 重定向次数
+            3
+            >>> summary.final_url  # 最终URL
+            URL('https://example.com/final')
+            >>> summary.hops  # 所有重定向跳
+            [RedirectHop(method='GET', url=URL('...'), status_code=301), ...]
+            >>> summary.to_dict()  # 机器可读的字典格式
+        """
+        hops: list[RedirectHop] = []
+        
+        for resp in self.history:
+            hops.append(RedirectHop(
+                method=resp.request.method,
+                url=resp.url,
+                status_code=resp.status_code,
+            ))
+        
+        return RedirectSummary(
+            hops=hops,
+            final_url=self.url,
+            final_status_code=self.status_code,
+        )
 
     def __repr__(self) -> str:
         return f"<Response [{self.status_code} {self.reason_phrase}]>"
