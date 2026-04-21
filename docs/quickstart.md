@@ -448,6 +448,53 @@ The `history` property of the response can be used to inspect any followed redir
 It contains a list of any redirect responses that were followed, in the order
 in which they were made.
 
+### Redirect Summary
+
+For a more convenient and machine-readable overview of the redirect chain, you can
+use the `redirect_summary` property:
+
+```pycon
+>>> r = httpx.get('http://github.com/', follow_redirects=True)
+>>> summary = r.redirect_summary
+>>> summary.has_redirects
+True
+>>> summary.redirect_count
+1
+>>> summary.final_url
+URL('https://github.com/')
+>>> summary.final_status_code
+200
+>>> for hop in summary.hops:
+...     print(f"{hop.method} {hop.url} -> {hop.status_code}")
+...
+GET http://github.com/ -> 301
+```
+
+The `redirect_summary` property returns a `RedirectSummary` object that contains:
+
+- `hops`: A list of `RedirectHop` objects, each representing one redirect with
+  `method`, `url`, and `status_code` attributes
+- `final_url`: The final URL after all redirects
+- `final_status_code`: The status code of the final response
+- `redirect_count`: The number of redirects followed
+- `has_redirects`: A boolean indicating if any redirects occurred
+
+Both `RedirectSummary` and `RedirectHop` provide a `to_dict()` method for
+easy serialization:
+
+```pycon
+>>> summary.to_dict()
+{
+    'hops': [
+        {'method': 'GET', 'url': 'http://github.com/', 'status_code': 301}
+    ],
+    'final_url': 'https://github.com/',
+    'final_status_code': 200,
+    'redirect_count': 1,
+    'has_redirects': True
+}
+```
+
 ## Timeouts
 
 HTTPX defaults to including reasonable timeouts for all network operations,

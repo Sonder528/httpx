@@ -75,6 +75,8 @@ __all__ = [
     "QueryParams",
     "ReadError",
     "ReadTimeout",
+    "RedirectHop",
+    "RedirectSummary",
     "RemoteProtocolError",
     "request",
     "Request",
